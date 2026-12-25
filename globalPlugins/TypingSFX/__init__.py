@@ -24,6 +24,7 @@ from gui import NVDASettingsDialog, guiHelper, mainFrame
 from gui.settingsDialogs import SettingsPanel
 from controlTypes import STATE_READONLY, STATE_EDITABLE
 from configobj.validate import VdtTypeError
+from . import updater
 
 addonHandler.initTranslation()
 effects_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)), "effects", "Typing")
@@ -978,6 +979,11 @@ class TypingSettingsPanel(SettingsPanel):
 		self.protected_symbol_label = sHelper.addItem(wx.StaticText(self, label=_("Custom protected field text (leave blank for default):")))
 		self.protectedSymbolText = sHelper.addItem(wx.TextCtrl(self, value=str(cfg.get("protected_symbol", ""))))
 
+		self.autoCheckUpdates = sHelper.addItem(wx.CheckBox(self, label=_("Automatically check for updates when NVDA starts")))
+		self.autoCheckUpdates.SetValue(updater.isAutoCheckEnabled())
+		self.checkForUpdatesButton = sHelper.addItem(wx.Button(self, label=_("Check for updates &now")))
+		self.checkForUpdatesButton.Bind(wx.EVT_BUTTON, self.onCheckForUpdates)
+
 		self.OnChangeTypingSounds(None)
 		self.onChange(None)
 		self.onNumPackChange(None)
@@ -990,6 +996,9 @@ class TypingSettingsPanel(SettingsPanel):
 		self.num_sound_pack_choice.Bind(wx.EVT_CHOICE, self.onNumPackChange)
 		self.num_sounds_choice.Bind(wx.EVT_CHOICE, self.onNumSoundPlay)
 		self.speakPasswords.Bind(wx.EVT_CHOICE, self.OnChangeSpeakPasswords)
+
+	def onCheckForUpdates(self, evt):
+		updater.checkForUpdates(manual=True)
 
 	def postInit(self):
 		self.playTypingSounds.SetFocus()
@@ -1051,6 +1060,7 @@ class TypingSettingsPanel(SettingsPanel):
 		}
 		target = getattr(self, "target_profile", "default")
 		save_profile(target, cfg_data)
+		updater.setAutoCheckEnabled(self.autoCheckUpdates.GetValue())
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	last_active_app = "default"
@@ -1073,6 +1083,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			logHandler.log.exception("Error adding Typing SFX tools menu item: %s" % e)
 
 		hook_speech()
+		self.updateCheckTimer = updater.scheduleStartupCheck()
+
+	@script(description=_("Checks for Typing SFX add-on updates."), category=_("Typing SFX"))
+	def script_checkForUpdates(self, gesture):
+		updater.checkForUpdates(manual=True)
 
 	@script(
 		description=_("Opens the Typing SFX Profiles dialog."),
@@ -1392,6 +1407,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def terminate(self):
 		RestoreTypingProtected()
 		unhook_speech()
+		if self.updateCheckTimer is not None:
+			self.updateCheckTimer.Stop()
 		if self.toolsMenuItem:
 			try:
 				mainFrame.sysTrayIcon.toolsMenu.Remove(self.toolsMenuItem)

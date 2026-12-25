@@ -1,0 +1,14 @@
+# Build script and packaged NVDA add-on outputs
+build_addon.ps1
+bin/
+*.nvda-addon
+
+# Python bytecode caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS / editor artifacts
+Thumbs.db
+Desktop.ini
+*.log
