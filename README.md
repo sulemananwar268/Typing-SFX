@@ -2,7 +2,7 @@
 
 Typing SFX is an NVDA add-on that gives you clear, customizable audio feedback while you type. Each keystroke has its own sound, and you can use a different sound profile for each application.
 
-- **Author:** [Suleman Anwar](https://blindhelp.net/user/32326/track)
+- **Author:** [Suleman Anwar](https://github.com/sulemananwar268)
 - **Download:** [Latest release](https://github.com/sulemananwar268/Typing-SFX/releases/latest)
 - **Compatibility:** NVDA 2019.3 and later, last tested with 2026.3.3
 - **License:** [GNU GPL v3](LICENSE)
