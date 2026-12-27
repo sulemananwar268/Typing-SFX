@@ -44,6 +44,7 @@ You can change these in NVDA Menu > Preferences > Input gestures, under Typing S
 
 See the [releases page](https://github.com/sulemananwar268/Typing-SFX/releases) for downloads of every version.
 
+- **2.3:** Made typing sounds play without slowing NVDA down (faster playback needs NVDA 2025.1 or later). Update checks keep working when GitHub's hourly limit is reached.
 - **2.2:** Added automatic updates.
 - **2.1:** Added custom protected field text. Fixed bugs when typing numbers and when typing in Windows Terminal.
 - **2.0:** Added application-based sound profiles and whole word echo.

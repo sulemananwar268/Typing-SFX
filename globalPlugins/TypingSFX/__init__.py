@@ -1,4 +1,3 @@
-import nvwave
 import globalPluginHandler
 import speech
 import config
@@ -24,6 +23,7 @@ from gui import NVDASettingsDialog, guiHelper, mainFrame
 from gui.settingsDialogs import SettingsPanel
 from controlTypes import STATE_READONLY, STATE_EDITABLE
 from configobj.validate import VdtTypeError
+from . import soundPlayer
 from . import updater
 
 addonHandler.initTranslation()
@@ -35,6 +35,10 @@ typingProtected = api.isTypingProtected
 _original_speak = None
 _suppress_digit_info = {"char": None, "time": 0}
 _cached_speak_on_protected = True
+# Settings read from application profile files, so that typing never has to read the disk.
+_app_profile_cache = {}
+_default_packs = None
+_old_profiles_moved = False
 
 def custom_speak(speechSequence, *args, **kwargs):
 	now = time.time()
@@ -178,10 +182,20 @@ def get_sounds(name):
 def get_number_sounds(name):
 	return [os.path.basename(sound) for sound in glob.glob(f"{numbering_dir}/{name}/*.wav")]
 
+def get_default_packs():
+	"""Returns the default typing and number sound packs. The folders are only listed once."""
+	global _default_packs
+	if _default_packs is None:
+		sounds = get_sounds_folders()
+		number_packs = get_number_sound_packs()
+		_default_packs = (sounds[0] if sounds else "Default", number_packs[0] if number_packs else "Default")
+	return _default_packs
+
 def RestoreTypingProtected():
 	api.isTypingProtected = typingProtected
 
 def get_profiles_dir(create=False):
+	global _old_profiles_moved
 	try:
 		path = os.path.join(globalVars.appArgs.configPath, "profiles", "Typing SFX")
 	except Exception:
@@ -191,6 +205,9 @@ def get_profiles_dir(create=False):
 			os.makedirs(path, exist_ok=True)
 		except Exception:
 			pass
+	if _old_profiles_moved:
+		return path
+	_old_profiles_moved = True
 	try:
 		old_path = os.path.join(globalVars.appArgs.configPath, "Typing SFX")
 		if os.path.isdir(old_path):
@@ -256,12 +273,32 @@ def rename_profile(app_name, new_display_name):
 		except Exception as e:
 			logHandler.log.exception("Error renaming profile %s: %s" % (profile_name, e))
 
+def read_app_profile(profile_name):
+	"""Reads the settings that an application profile file holds, if there is one."""
+	settings = {}
+	ini_path = get_app_profile_path(profile_name)
+	if os.path.isfile(ini_path):
+		try:
+			cp = configparser.ConfigParser()
+			cp.read(ini_path, encoding="utf-8")
+			if "TypingSFX" in cp:
+				sec = cp["TypingSFX"]
+				for key in ("typingsnd", "speak_on_protected"):
+					if key in sec:
+						settings[key] = sec.getboolean(key)
+				for key in ("num_sound_mode", "num_speak_on_protected"):
+					if key in sec:
+						settings[key] = sec.getint(key)
+				for key in ("typing_sound", "protected_symbol", "num_sound_pack"):
+					if key in sec:
+						settings[key] = sec.get(key)
+		except Exception as e:
+			logHandler.log.exception("Error loading profile ini for %s: %s" % (profile_name, e))
+	return settings
+
 def load_profile(profile_name="default"):
 	profile_name = str(profile_name).lower().replace(".exe", "").strip()
-	sounds = get_sounds_folders()
-	default_sound = sounds[0] if sounds else "Default"
-	number_packs = get_number_sound_packs()
-	default_num_pack = number_packs[0] if number_packs else "Default"
+	default_sound, default_num_pack = get_default_packs()
 
 	g_typingsnd = bool(get_nvda_profile_setting("typingsnd", True))
 	g_typing_sound = str(get_nvda_profile_setting("typing_sound", default_sound))
@@ -290,30 +327,10 @@ def load_profile(profile_name="default"):
 	if profile_name == "default":
 		return cfg
 
-	ini_path = get_app_profile_path(profile_name)
-	if os.path.isfile(ini_path):
-		try:
-			cp = configparser.ConfigParser()
-			cp.read(ini_path, encoding="utf-8")
-			if "TypingSFX" in cp:
-				sec = cp["TypingSFX"]
-				if "typingsnd" in sec:
-					cfg["typingsnd"] = sec.getboolean("typingsnd", fallback=cfg["typingsnd"])
-				if "typing_sound" in sec:
-					cfg["typing_sound"] = sec.get("typing_sound", fallback=cfg["typing_sound"])
-				if "speak_on_protected" in sec:
-					cfg["speak_on_protected"] = sec.getboolean("speak_on_protected", fallback=cfg["speak_on_protected"])
-				if "protected_symbol" in sec:
-					cfg["protected_symbol"] = str(sec.get("protected_symbol", fallback=cfg["protected_symbol"]))
-				if "num_sound_mode" in sec:
-					cfg["num_sound_mode"] = sec.getint("num_sound_mode", fallback=cfg["num_sound_mode"])
-				if "num_speak_on_protected" in sec:
-					cfg["num_speak_on_protected"] = sec.getint("num_speak_on_protected", fallback=cfg["num_speak_on_protected"])
-				if "num_sound_pack" in sec:
-					cfg["num_sound_pack"] = sec.get("num_sound_pack", fallback=cfg["num_sound_pack"])
-		except Exception as e:
-			logHandler.log.exception("Error loading profile ini for %s: %s" % (profile_name, e))
-
+	overrides = _app_profile_cache.get(profile_name)
+	if overrides is None:
+		overrides = _app_profile_cache[profile_name] = read_app_profile(profile_name)
+	cfg.update(overrides)
 	return cfg
 
 def save_profile(profile_name, cfg_data):
@@ -330,6 +347,7 @@ def save_profile(profile_name, cfg_data):
 		except Exception as e:
 			logHandler.log.exception("Error saving NVDA profile config: %s" % e)
 	else:
+		_app_profile_cache.pop(profile_name, None)
 		ini_path = get_app_profile_path(profile_name, create=True)
 		try:
 			cp = configparser.ConfigParser()
@@ -360,11 +378,13 @@ def save_profile(profile_name, cfg_data):
 				cp.write(f)
 		except Exception as e:
 			logHandler.log.exception("Error saving profile ini for %s: %s" % (profile_name, e))
+		_app_profile_cache.pop(profile_name, None)
 
 def delete_profile(profile_name):
 	profile_name = str(profile_name).lower().replace(".exe", "").strip()
 	if profile_name == "default":
 		return
+	_app_profile_cache.pop(profile_name, None)
 	ini_path = get_app_profile_path(profile_name, create=False)
 	if os.path.isfile(ini_path):
 		try:
@@ -404,10 +424,7 @@ def IsTypingProtected():
 		return bool(focus and getattr(focus, 'isProtected', False))
 
 def confinit():
-	sounds = get_sounds_folders()
-	default_sound = sounds[0] if sounds else "Default"
-	number_packs = get_number_sound_packs()
-	default_num_pack = number_packs[0] if number_packs else "Default"
+	default_sound, default_num_pack = get_default_packs()
 	confspec = {
 		"typingsnd": "boolean(default=true)",
 		"typing_sound": f"string(default={default_sound})",
@@ -656,13 +673,13 @@ class SoundProfileSettingsDialog(wx.Dialog):
 		sound_sel = self.num_sounds_choice.GetStringSelection()
 		pack_sel = self.num_sound_pack_choice.GetStringSelection()
 		if sound_sel and pack_sel:
-			nvwave.playWaveFile(os.path.join(numbering_dir, pack_sel, sound_sel), True)
+			soundPlayer.play(os.path.join(numbering_dir, pack_sel, sound_sel))
 
 	def onPlay(self, event):
 		sound_sel = self.sounds.GetStringSelection()
 		pack_sel = self.typingSound.GetStringSelection()
 		if sound_sel and pack_sel:
-			nvwave.playWaveFile(os.path.join(effects_dir, pack_sel, sound_sel), True)
+			soundPlayer.play(os.path.join(effects_dir, pack_sel, sound_sel))
 
 	def onSave(self, event):
 		cfg_data = {
@@ -1040,13 +1057,13 @@ class TypingSettingsPanel(SettingsPanel):
 		sound_sel = self.num_sounds_choice.GetStringSelection()
 		pack_sel = self.num_sound_pack_choice.GetStringSelection()
 		if sound_sel and pack_sel:
-			nvwave.playWaveFile(os.path.join(numbering_dir, pack_sel, sound_sel), True)
+			soundPlayer.play(os.path.join(numbering_dir, pack_sel, sound_sel))
 
 	def onPlay(self, event):
 		sound_sel = self.sounds.GetStringSelection()
 		pack_sel = self.typingSound.GetStringSelection()
 		if sound_sel and pack_sel:
-			nvwave.playWaveFile(os.path.join(effects_dir, pack_sel, sound_sel), True)
+			soundPlayer.play(os.path.join(effects_dir, pack_sel, sound_sel))
 
 	def onSave(self):
 		cfg_data = {
@@ -1083,6 +1100,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			logHandler.log.exception("Error adding Typing SFX tools menu item: %s" % e)
 
 		hook_speech()
+		soundPlayer.initialize()
 		self.updateCheckTimer = updater.scheduleStartupCheck()
 
 	@script(description=_("Checks for Typing SFX add-on updates."), category=_("Typing SFX"))
@@ -1256,7 +1274,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				if not sound_path:
 					sound_path = self.number_sounds.get("default")
 				if sound_path:
-					nvwave.playWaveFile(sound_path, True)
+					soundPlayer.play(sound_path)
 					num_played = True
 					if mode == 1:
 						_suppress_digit_info["char"] = ch
@@ -1276,9 +1294,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if self.IsEditable(obj) and cfg["typingsnd"] and not num_played:
 				sound_dir = os.path.join(effects_dir, cfg["typing_sound"])
 				if ch == " ":
-					nvwave.playWaveFile(os.path.join(sound_dir, "space.wav"), True)
+					soundPlayer.play(os.path.join(sound_dir, "space.wav"))
 				else:
-					nvwave.playWaveFile(os.path.join(sound_dir, "typing.wav"), True)
+					soundPlayer.play(os.path.join(sound_dir, "typing.wav"))
 			speech.cancelSpeech()
 			speech.speakText(custom_sym)
 			return
@@ -1286,13 +1304,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.IsEditable(obj) and cfg["typingsnd"] and not num_played:
 			sound_dir = os.path.join(effects_dir, cfg["typing_sound"])
 			if ch == " ":
-				nvwave.playWaveFile(os.path.join(sound_dir, "space.wav"), True)
+				soundPlayer.play(os.path.join(sound_dir, "space.wav"))
 			elif ch == "\b":
-				nvwave.playWaveFile(os.path.join(sound_dir, "delete.wav"), True)
-			elif os.path.isfile(os.path.join(sound_dir, "return.wav")) and (ord(ch) == 13 or ch == "\n"):
-				nvwave.playWaveFile(os.path.join(sound_dir, "return.wav"), True)
+				soundPlayer.play(os.path.join(sound_dir, "delete.wav"))
+			elif ch in ("\r", "\n") and os.path.isfile(os.path.join(sound_dir, "return.wav")):
+				soundPlayer.play(os.path.join(sound_dir, "return.wav"))
 			else:
-				nvwave.playWaveFile(os.path.join(sound_dir, "typing.wav"), True)
+				soundPlayer.play(os.path.join(sound_dir, "typing.wav"))
 		nextHandler()
 
 	def _speakWholeWord(self, obj, ch: str) -> None:
@@ -1407,6 +1425,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def terminate(self):
 		RestoreTypingProtected()
 		unhook_speech()
+		soundPlayer.terminate()
 		if self.updateCheckTimer is not None:
 			self.updateCheckTimer.Stop()
 		if self.toolsMenuItem:
