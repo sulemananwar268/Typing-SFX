@@ -30,7 +30,7 @@ GITHUB_REPO = "sulemananwar268/Typing-SFX"
 GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO
 GITHUB_RELEASES_URL = "https://github.com/%s/releases" % GITHUB_REPO
 
-ADDON_NAME = "Typing SFX"
+ADDON_NAME = "TypingSFX"
 DISPLAY_NAME = "Typing SFX"
 USER_AGENT_NAME = "Typing-SFX-NVDA-AddOn"
 

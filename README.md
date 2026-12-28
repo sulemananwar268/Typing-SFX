@@ -23,6 +23,8 @@ Typing SFX is an NVDA add-on that gives you clear, customizable audio feedback w
 2. Open the file and confirm that you want to install the add-on.
 3. Restart NVDA when asked.
 
+**Upgrading from version 2.3 or earlier:** Those versions can't update to 2.4 automatically, so install it with the steps above. The old version is removed for you, and your settings and profiles are kept.
+
 ## Settings
 
 - **Main settings:** NVDA Menu > Preferences > Settings > Typing SFX. You can also turn off automatic update checks or check for an update here.
