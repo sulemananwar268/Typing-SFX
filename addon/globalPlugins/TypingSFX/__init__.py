@@ -1109,8 +1109,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	@script(
 		description=_("Opens the Typing SFX Profiles dialog."),
-		category=_("Typing SFX"),
-		gesture="kb:nvda+shift+c"
+		category=_("Typing SFX")
 	)
 	def script_manageSoundConfigurations(self, gesture):
 		wx.CallAfter(self._openManageSoundConfigurations)
